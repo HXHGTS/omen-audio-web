@@ -2,192 +2,1031 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DTS Audio Control</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e1c">
+<link rel="icon" type="image/png" href="./assets/komi-favicon.png">
+<title>OMEN Audio Control · 古见同学声学看板</title>
 <style>
   :root{
-    --bg:#0e1116; --panel:#161b23; --panel2:#1d2430; --line:#2a3342;
-    --text:#e6edf3; --muted:#8b98a9; --accent:#2f9cf4; --accent2:#3ddc97;
+    --bg:#0b0c18;
+    --panel:rgba(15, 17, 33, var(--panel-alpha, 0.72));
+    --panel2:rgba(26, 29, 53, var(--panel2-alpha, 0.68));
+    --line:rgba(182, 158, 255, 0.22);
+    --line-soft:rgba(255, 255, 255, 0.09);
+    --txt:#f4f1ff;
+    --dim:#b9b4d8;
+    --mute:#847ea8;
+    --acc:#9d7bff;
+    --acc-deep:#7353e5;
+    --crimson:#e65588;
+    --ok:#4ae3a8;
+    --bad:#ff6b81;
+    --radius:16px;
+    --shadow:0 14px 36px rgba(5, 6, 16, 0.52);
+    --scrim-left:0.86;
+    --scrim-mid:0.62;
+    --scrim-right:0.18;
   }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
-  header{display:flex;align-items:center;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
-  header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.3px}
-  #status{margin-left:auto;font-size:12px;color:var(--muted)}
-  #status.ok{color:var(--accent2)}
-  #status.bad{color:#ff6b6b}
-  main{max-width:1180px;margin:0 auto;padding:22px}
-  .modes{display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:8px;margin-bottom:20px}
-  .modes button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
-  .modes button.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
-  .card h2{font-size:14px;margin:0 0 14px;font-weight:600;display:flex;align-items:center;gap:8px}
-  .card h2 .hint{font-size:11px;color:var(--muted);font-weight:400}
-  .row{display:flex;align-items:center;gap:12px;margin:10px 0}
-  .row label{flex:0 0 86px;color:var(--muted);font-size:13px}
-  .row input[type=range]{flex:1;accent-color:var(--accent);height:4px}
-  .row output{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
-  .row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
-  .bands{display:flex;justify-content:space-between;gap:6px;margin-top:6px}
-  .band{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1}
-  .band input[type=range]{writing-mode:vertical-lr;direction:rtl;width:4px;height:120px;accent-color:var(--accent)}
-  .band span{font-size:10px;color:var(--muted)}
-  footer{max-width:1180px;margin:0 auto;padding:0 22px 30px;color:var(--muted);font-size:12px}
+
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{background:var(--bg)}
+  body{
+    margin:0;
+    color:var(--txt);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    min-height:100vh;
+    padding:20px 20px 36px;
+    position:relative;
+    overflow-x:hidden;
+    text-shadow:0 1px 2px rgba(6,7,18,0.42);
+  }
+
+  /* ---- 背景图层与智能遮罩 ---- */
+  .bg-layer{
+    position:fixed;inset:0;z-index:-2;
+    background-color:var(--bg);
+    background-image:url("./assets/komi-omen-wide.webp");
+    background-size:cover;
+    background-position:right center;
+    background-repeat:no-repeat;
+    transition:background-image .35s ease, opacity .35s ease;
+  }
+  .bg-scrim{
+    position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:
+      linear-gradient(90deg,
+        rgba(10, 11, 23, var(--scrim-left)) 0%,
+        rgba(12, 13, 27, var(--scrim-mid)) 56%,
+        rgba(13, 14, 29, var(--scrim-right)) 100%),
+      radial-gradient(920px 560px at 14% 0%, rgba(157, 123, 255, 0.16), transparent 64%),
+      radial-gradient(640px 420px at 52% 95%, rgba(230, 85, 136, 0.10), transparent 68%);
+    transition:opacity .35s ease, background .35s ease;
+  }
+  body.peek .bg-scrim{opacity:0.12}
+  body.peek .wrap > *:not(.topbar){
+    opacity:0.06;
+    transform:translateY(6px);
+    pointer-events:none;
+  }
+
+  /* ---- 主容器：电脑宽屏居左，留出右侧古见画面 ---- */
+  .wrap{
+    max-width:900px;
+    margin:0 auto;
+    transition:opacity .3s ease;
+  }
+  @media(min-width:1180px){
+    .wrap{margin:0 auto 0 clamp(28px, 5vw, 96px)}
+  }
+
+  /* ---- 顶部工具栏（含右上方更换背景入口） ---- */
+  .topbar{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    flex-wrap:wrap;margin-bottom:14px;position:relative;z-index:30;
+  }
+  .brand-badge{
+    display:inline-flex;align-items:center;gap:8px;padding:6px 13px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);
+    backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);
+    font-size:12px;font-weight:600;color:#e6e0ff;letter-spacing:.3px;
+    box-shadow:var(--shadow);
+  }
+  .brand-badge .omen-dot{
+    width:8px;height:8px;border-radius:999px;
+    background:linear-gradient(135deg, var(--acc), var(--crimson));
+    box-shadow:0 0 10px rgba(230,85,136,0.65);
+  }
+  .topbar-right{
+    margin-left:auto;display:flex;align-items:center;gap:8px;position:relative;
+  }
+  .pill-btn{
+    display:inline-flex;align-items:center;gap:6px;
+    font:inherit;font-size:12px;font-weight:500;padding:7px 13px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);color:var(--txt);
+    backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);
+    cursor:pointer;transition:.18s ease;white-space:nowrap;
+    box-shadow:0 6px 20px rgba(5,6,16,0.38);
+  }
+  .pill-btn:hover{
+    border-color:rgba(182,158,255,0.58);
+    background:rgba(36, 39, 72, 0.85);
+    transform:translateY(-1px);
+  }
+  .pill-btn.active{
+    background:linear-gradient(135deg, rgba(157,123,255,0.42), rgba(230,85,136,0.34));
+    border-color:rgba(195,175,255,0.75);
+    color:#fff;
+  }
+
+  /* ---- 右上方更换背景浮层 ---- */
+  .bg-popover{
+    position:absolute;top:calc(100% + 10px);right:0;width:330px;max-width:calc(100vw - 32px);
+    background:rgba(16, 18, 35, 0.92);
+    border:1px solid rgba(188, 166, 255, 0.34);
+    border-radius:16px;padding:15px 16px;
+    backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);
+    box-shadow:0 18px 48px rgba(4, 5, 14, 0.72), inset 0 1px 0 rgba(255,255,255,0.08);
+    display:none;z-index:50;
+  }
+  .bg-popover.open{display:block;animation:popIn .16s ease-out}
+  @keyframes popIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+  .pop-head{
+    display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;
+  }
+  .pop-head b{font-size:13px;color:#f5f2ff;letter-spacing:.2px}
+  .pop-head span{font-size:11px;color:var(--dim)}
+  .pop-sec{margin-top:11px;padding-top:11px;border-top:1px solid rgba(255,255,255,0.08)}
+  .pop-sec:first-of-type{margin-top:0;padding-top:0;border-top:none}
+  .pop-label{font-size:11.5px;color:var(--dim);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center}
+  .preset-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .preset-btn{
+    padding:7px 9px;border-radius:10px;border:1px solid var(--line-soft);
+    background:rgba(28, 31, 58, 0.76);color:var(--txt);font-size:12px;cursor:pointer;
+    text-align:center;transition:.16s;
+  }
+  .preset-btn:hover{border-color:rgba(157,123,255,0.52);background:rgba(42,46,84,0.85)}
+  .preset-btn.cur{
+    border-color:rgba(182,158,255,0.85);
+    background:linear-gradient(135deg, rgba(157,123,255,0.34), rgba(230,85,136,0.24));
+    font-weight:600;
+  }
+  .upload-btn{
+    width:100%;padding:8px 12px;border-radius:10px;border:1px dashed rgba(182,158,255,0.45);
+    background:rgba(157,123,255,0.10);color:#ede8ff;font-size:12.5px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:6px;transition:.16s;
+  }
+  .upload-btn:hover{background:rgba(157,123,255,0.20);border-color:rgba(195,175,255,0.75)}
+  .url-row{display:flex;gap:6px}
+  .url-row input{
+    flex:1;min-width:0;padding:7px 10px;border-radius:9px;
+    background:rgba(9,10,20,0.82);border:1px solid var(--line);
+    color:var(--txt);font-size:12px;outline:none;
+  }
+  .url-row input:focus{border-color:var(--acc)}
+  .url-row button{
+    padding:7px 12px;border-radius:9px;border:1px solid rgba(182,158,255,0.45);
+    background:linear-gradient(135deg, var(--acc), var(--acc-deep));color:#fff;
+    font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;
+  }
+  .scrim-row{display:flex;align-items:center;gap:8px}
+  .scrim-row input[type=range]{flex:1}
+  .mini-link{
+    background:none;border:none;color:#cbb8ff;font-size:11px;cursor:pointer;padding:0;text-decoration:underline;
+  }
+  .pop-msg{margin-top:8px;font-size:11.5px;color:#b9b4d8;min-height:16px}
+
+  /* ---- 古见看板头部 ---- */
+  .komi-hero{
+    display:flex;align-items:center;gap:14px;
+    background:linear-gradient(135deg, rgba(20, 22, 43, var(--panel-alpha, 0.76)), rgba(14, 15, 30, var(--panel-alpha, 0.68)));
+    border:1px solid rgba(185, 160, 255, 0.28);
+    border-radius:18px;padding:12px 16px;margin-bottom:14px;
+    backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);
+    box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,0.08);
+    transition:opacity .3s ease, transform .3s ease;
+  }
+  .komi-avatar{
+    position:relative;flex:none;width:58px;height:58px;border-radius:15px;padding:2px;
+    background:linear-gradient(135deg, var(--acc), var(--crimson));
+    box-shadow:0 4px 16px rgba(157,123,255,0.34);cursor:pointer;transition:transform .18s ease;
+  }
+  .komi-avatar:active{transform:scale(0.95)}
+  .komi-avatar img{width:100%;height:100%;display:block;border-radius:13px;object-fit:cover}
+  .komi-badge{
+    position:absolute;right:-5px;bottom:-5px;font-size:10px;line-height:1;padding:4px 5px;border-radius:999px;
+    background:#17182c;border:1px solid rgba(185,160,255,0.45);color:#ebdfff;
+  }
+  .komi-info{flex:1;min-width:0}
+  .komi-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px}
+  .komi-title h1{font-size:16.5px;margin:0;font-weight:700;letter-spacing:.2px;color:#fff}
+  .komi-subpill{
+    font-size:10.5px;font-weight:600;padding:1px 8px;border-radius:999px;
+    background:rgba(230,85,136,0.18);border:1px solid rgba(230,85,136,0.38);color:#ffbed4;
+  }
+  .komi-speech{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .status-pill{
+    display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;
+    background:rgba(12,13,26,0.68);border:1px solid var(--line);
+    font-size:12px;color:var(--dim);white-space:nowrap;flex:none;
+  }
+  .status-pill .dot{width:8px;height:8px;border-radius:999px;background:#6b678c;transition:.25s}
+  .status-pill.ok{color:#b7f7dc;border-color:rgba(74,227,168,0.36);background:rgba(16,42,33,0.68)}
+  .status-pill.ok .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .status-pill.bad{color:#ffc2cd;border-color:rgba(255,107,129,0.40);background:rgba(48,20,30,0.72)}
+  .status-pill.bad .dot{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+
+  /* ---- 音效模式按钮条（4x2 规整排列） ---- */
+  .modes{
+    display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));
+    gap:9px;margin-bottom:14px;transition:opacity .3s ease, transform .3s ease;
+  }
+  .modes button{
+    background:var(--panel);color:var(--txt);border:1px solid var(--line);
+    border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;font-size:13px;font-weight:500;
+    backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%);
+    box-shadow:0 6px 18px rgba(5,6,16,0.35), inset 0 1px 0 rgba(255,255,255,0.05);
+    transition:.18s ease;
+  }
+  .modes button:hover{
+    background:rgba(40, 44, 78, 0.84);
+    border-color:rgba(182,158,255,0.52);
+    transform:translateY(-1px);
+  }
+  .modes button.active{
+    background:linear-gradient(135deg, rgba(157,123,255,0.76), rgba(230,85,136,0.62));
+    border-color:rgba(218, 202, 255, 0.78);
+    color:#fff;font-weight:650;
+    box-shadow:0 6px 20px rgba(133, 94, 240, 0.38), inset 0 1px 0 rgba(255,255,255,0.22);
+  }
+
+  /* ---- 主控制卡片网格 ---- */
+  .grid{
+    display:grid;grid-template-columns:repeat(12, minmax(0, 1fr));gap:13px;
+    transition:opacity .3s ease, transform .3s ease;
+  }
+  .card{
+    grid-column:span 6;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px 18px;
+    backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);
+    box-shadow:var(--shadow), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  .card.card-eq{grid-column:span 12}
+
+  .card-head{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-bottom:13px;
+  }
+  .card h2{
+    font-size:13.5px;margin:0;font-weight:650;color:#efeaff;
+    display:flex;align-items:center;gap:8px;letter-spacing:.3px;
+  }
+  .card h2::before{
+    content:"";width:4px;height:13px;border-radius:999px;flex:none;
+    background:linear-gradient(180deg, var(--acc), var(--crimson));
+  }
+  .card h2 .hint{
+    font-size:11px;color:var(--dim);font-weight:500;
+    padding:1px 7px;border-radius:999px;background:rgba(255,255,255,0.07);
+    border:1px solid rgba(255,255,255,0.08);
+  }
+
+  .row{display:flex;align-items:center;gap:12px;margin:9px 0}
+  .row:last-child{margin-bottom:2px}
+  .row label{flex:0 0 64px;color:var(--dim);font-size:13px;font-weight:500}
+  .row output{
+    flex:0 0 42px;text-align:right;font-variant-numeric:tabular-nums;
+    font-weight:600;color:#f5f2ff;font-size:13px;
+  }
+
+  /* ---- 定制开关（保留原生 checkbox[data-id] 语义） ---- */
+  input[type=checkbox][data-id]{
+    -webkit-appearance:none;appearance:none;
+    position:relative;width:44px;height:24px;border-radius:999px;
+    background:rgba(255,255,255,0.14);border:1px solid var(--line-soft);
+    cursor:pointer;transition:.2s ease;flex:none;margin:0;outline:none;
+  }
+  input[type=checkbox][data-id]::after{
+    content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;
+    background:#a29dc2;transition:.2s ease;box-shadow:0 1px 4px rgba(0,0,0,0.35);
+  }
+  input[type=checkbox][data-id]:checked{
+    background:linear-gradient(135deg, rgba(157,123,255,0.78), rgba(230,85,136,0.68));
+    border-color:rgba(205,186,255,0.85);
+  }
+  input[type=checkbox][data-id]:checked::after{
+    left:22px;background:#fff;box-shadow:0 0 10px rgba(157,123,255,0.75);
+  }
+
+  /* ---- 定制水平滑块 ---- */
+  .row input[type=range],
+  .scrim-row input[type=range]{
+    -webkit-appearance:none;appearance:none;flex:1;height:6px;border-radius:999px;
+    background:linear-gradient(90deg, rgba(157,123,255,0.55) var(--pct, 50%), rgba(255,255,255,0.14) var(--pct, 50%));
+    outline:none;cursor:pointer;
+  }
+  .row input[type=range]::-webkit-slider-thumb,
+  .scrim-row input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:999px;
+    background:#fff;border:2px solid var(--acc);
+    box-shadow:0 0 10px rgba(157,123,255,0.65);cursor:pointer;transition:transform .14s ease;
+  }
+  .row input[type=range]::-webkit-slider-thumb:hover,
+  .scrim-row input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.14)}
+  .row input[type=range]::-moz-range-thumb,
+  .scrim-row input[type=range]::-moz-range-thumb{
+    width:16px;height:16px;border-radius:999px;background:#fff;border:2px solid var(--acc);
+    box-shadow:0 0 10px rgba(157,123,255,0.65);cursor:pointer;
+  }
+
+  /* ---- 10 段均衡器竖向推子（视觉层 + 透明原生 range 零偏移） ---- */
+  .eq-wrap{
+    position:relative;padding:12px 10px 8px;border-radius:13px;
+    background:rgba(12, 13, 26, 0.48);border:1px solid rgba(255,255,255,0.07);
+  }
+  .bands{display:grid;grid-template-columns:repeat(10, minmax(0, 1fr));gap:6px;position:relative;z-index:1}
+  .band{display:flex;flex-direction:column;align-items:center;gap:7px}
+  .band output{
+    font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;
+    color:#e9e3ff;min-height:16px;line-height:16px;
+  }
+  .band-slider{
+    position:relative;width:28px;height:132px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .band-track{
+    position:absolute;top:0;bottom:0;left:50%;width:6px;transform:translateX(-50%);
+    border-radius:999px;background:rgba(255,255,255,0.13);pointer-events:none;
+    overflow:hidden;
+  }
+  .band-zero{
+    position:absolute;left:-6px;right:-6px;top:50%;height:1px;
+    border-top:1px dashed rgba(195,175,255,0.28);pointer-events:none;
+  }
+  .band-fill{
+    position:absolute;left:50%;width:6px;transform:translateX(-50%);
+    border-radius:999px;pointer-events:none;
+    background:linear-gradient(180deg, var(--crimson), var(--acc));
+    box-shadow:0 0 8px rgba(157,123,255,0.45);
+    bottom:0;height:var(--pct, 50%);
+  }
+  .band-thumb{
+    position:absolute;left:50%;width:15px;height:15px;border-radius:999px;
+    transform:translate(-50%, 50%);bottom:var(--pct, 50%);
+    background:#fff;border:2px solid var(--acc);
+    box-shadow:0 0 10px rgba(157,123,255,0.72);pointer-events:none;
+    transition:transform .12s ease;
+  }
+  .band-slider:hover .band-thumb{transform:translate(-50%, 50%) scale(1.14)}
+  .band input[type=range]{
+    position:relative;z-index:2;
+    writing-mode:vertical-lr;direction:rtl;
+    width:28px;height:132px;margin:0;cursor:ns-resize;
+    opacity:0;
+  }
+  .band span{
+    font-size:11px;color:var(--dim);font-weight:500;
+    font-variant-numeric:tabular-nums;
+  }
+
+  @media (max-width:760px){
+    body{padding:14px 12px 28px}
+    .bg-layer{background-position:72% center}
+    .modes{grid-template-columns:repeat(2, minmax(0, 1fr))}
+    .card{grid-column:span 12}
+    .bands{gap:3px}
+    .band span{font-size:10px}
+    .komi-speech{white-space:normal}
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>DTS Audio Control</h1>
-  <div id="status">连接中…</div>
-</header>
-<main>
-  <div class="modes" id="modes"></div>
-  <div class="grid">
-    <section class="card">
-      <h2>低音 <span class="hint">TBHDX</span></h2>
-      <div class="row"><label>启用</label><input type="checkbox" data-id="12"></div>
-      <div class="row"><label>强度</label><input type="range" data-id="13"><output></output></div>
-    </section>
-    <section class="card">
-      <h2>对白增强 <span class="hint">DE</span></h2>
-      <div class="row"><label>启用</label><input type="checkbox" data-id="4"></div>
-      <div class="row"><label>强度</label><input type="range" data-id="5"><output></output></div>
-    </section>
-    <section class="card">
-      <h2>响度 <span class="hint">LC</span></h2>
-      <div class="row"><label>启用</label><input type="checkbox" data-id="8"></div>
-      <div class="row"><label>响度</label><input type="range" data-id="9"><output></output></div>
-    </section>
-    <section class="card">
-      <h2>空间音频 <span class="hint">I3DA</span></h2>
-      <div class="row"><label>启用</label><input type="checkbox" data-id="2"></div>
-      <div class="row"><label>场景</label><input type="range" data-id="3"><output></output></div>
-    </section>
-    <section class="card">
-      <h2>均衡器 <span class="hint">EFX GEQ</span></h2>
-      <div class="row"><label>启用</label><input type="checkbox" data-id="78"></div>
-      <div class="bands" id="bands"></div>
-    </section>
+<div class="bg-layer" id="bgLayer" aria-hidden="true"></div>
+<div class="bg-scrim" id="bgScrim" aria-hidden="true"></div>
+
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand-badge">
+      <span class="omen-dot"></span>
+      <span>OMEN · DTS Audio Control</span>
+    </div>
+
+    <div class="topbar-right">
+      <button class="pill-btn" id="btnBgMenu" type="button" aria-expanded="false">🖼 更换背景</button>
+      <button class="pill-btn" id="btnPeek" type="button">✨ 壁纸透视</button>
+
+      <div class="bg-popover" id="bgPopover" role="dialog" aria-label="背景设置">
+        <div class="pop-head">
+          <b>桌面背景与配色</b>
+          <span id="bgLumaHint">默认 · 自适配暗调</span>
+        </div>
+
+        <div class="pop-sec">
+          <div class="pop-label"><span>内置预设</span></div>
+          <div class="preset-grid">
+            <button class="preset-btn cur" type="button" data-bg-preset="komi">古见 · 暗影夜窗</button>
+            <button class="preset-btn" type="button" data-bg-preset="obsidian">极简 · 暗夜紫雾</button>
+          </div>
+        </div>
+
+        <div class="pop-sec">
+          <div class="pop-label"><span>本地图片</span><span>支持高清大图持久化</span></div>
+          <input type="file" id="bgFileInput" accept="image/*" hidden>
+          <button class="upload-btn" id="btnBgUpload" type="button">📁 选择电脑上的图片…</button>
+        </div>
+
+        <div class="pop-sec">
+          <div class="pop-label"><span>图片直链 URL</span></div>
+          <div class="url-row">
+            <input type="url" id="bgUrlInput" placeholder="https://example.com/wallpaper.jpg" spellcheck="false">
+            <button type="button" id="btnBgUrlApply">应用</button>
+          </div>
+        </div>
+
+        <div class="pop-sec">
+          <div class="pop-label">
+            <span>面板遮罩深浅</span>
+            <button type="button" class="mini-link" id="btnScrimAuto">恢复自动适配</button>
+          </div>
+          <div class="scrim-row">
+            <input type="range" id="scrimSlider" min="15" max="95" value="76">
+            <span id="scrimVal" style="font-size:11.5px;min-width:34px;text-align:right;color:#efeaff">76%</span>
+          </div>
+        </div>
+
+        <div class="pop-msg" id="bgMsg">换图后会自动检测画面明暗并调整毛玻璃对比度。</div>
+      </div>
+    </div>
   </div>
-</main>
-<footer>桥接进程只监听 127.0.0.1。关闭窗口不会停止音频服务。</footer>
+
+  <header class="komi-hero">
+    <div class="komi-avatar" id="komiAvatarBtn" title="戳戳古见同学">
+      <img src="./assets/komi-avatar.webp" alt="古见同学">
+      <span class="komi-badge">🎧</span>
+    </div>
+    <div class="komi-info">
+      <div class="komi-title">
+        <h1>DTS Sound Console</h1>
+        <span class="komi-subpill" id="modeBadge">等待同步</span>
+      </div>
+      <div class="komi-speech" id="komiSpeech">「……正在连接暗影精灵本地 DTS 音频服务。」</div>
+    </div>
+    <div class="status-pill" id="status">
+      <span class="dot"></span>
+      <span id="statusText">连接中…</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="modes" id="modes"></div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-head">
+          <h2>低音 <span class="hint">TBHDX</span></h2>
+          <input type="checkbox" data-id="12" aria-label="启用低音">
+        </div>
+        <div class="row">
+          <label>强度</label>
+          <input type="range" data-id="13">
+          <output>--</output>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>对白增强 <span class="hint">DE</span></h2>
+          <input type="checkbox" data-id="4" aria-label="启用对白增强">
+        </div>
+        <div class="row">
+          <label>强度</label>
+          <input type="range" data-id="5">
+          <output>--</output>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>响度 <span class="hint">LC</span></h2>
+          <input type="checkbox" data-id="8" aria-label="启用响度">
+        </div>
+        <div class="row">
+          <label>响度</label>
+          <input type="range" data-id="9">
+          <output>--</output>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>空间音频 <span class="hint">I3DA</span></h2>
+          <input type="checkbox" data-id="2" aria-label="启用空间音频">
+        </div>
+        <div class="row">
+          <label>场景</label>
+          <input type="range" data-id="3">
+          <output>--</output>
+        </div>
+      </section>
+
+      <section class="card card-eq">
+        <div class="card-head">
+          <h2>十段均衡器 <span class="hint">EFX GEQ</span></h2>
+          <input type="checkbox" data-id="78" aria-label="启用均衡器">
+        </div>
+        <div class="eq-wrap">
+          <div class="bands" id="bands"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
 
 <script>
-const MODES = [
-  { id: 0, name: "音乐" },
-  { id: 2, name: "声音" },
-  { id: 1, name: "影片" },
-  { id: 3, name: "战略" },
-  { id: 4, name: "RPG" },
-  { id: 5, name: "射击游戏" },
-  { id: 6, name: "自定义" },
-  { id: 7, name: "关闭" }
-];
-const BAND_FREQS = ["32","64","125","250","500","1K","2K","4K","8K","16K"];
-const BAND_IDS = [80,81,82,83,84,85,86,87,88,89];
+(() => {
+  'use strict';
 
-let state = null;
-let localUntil = 0;
-const local = () => Date.now() < localUntil;
+  const MODES = [
+    { id: 0, name: "音乐" },
+    { id: 2, name: "声音" },
+    { id: 1, name: "影片" },
+    { id: 3, name: "战略" },
+    { id: 4, name: "RPG" },
+    { id: 5, name: "射击游戏" },
+    { id: 6, name: "自定义" },
+    { id: 7, name: "关闭" }
+  ];
+  const BAND_FREQS = ["32","64","125","250","500","1K","2K","4K","8K","16K"];
+  const BAND_IDS = [80,81,82,83,84,85,86,87,88,89];
 
-// When served by the local bridge, use same-origin; otherwise (GitHub Pages)
-// talk to the bridge on 127.0.0.1.
-const SAME_ORIGIN = (location.hostname === "127.0.0.1" || location.hostname === "localhost");
-const API_BASE = SAME_ORIGIN ? "" : "http://127.0.0.1:17890";
+  const KOMI_MODE_LINES = {
+    0: "「……正在用音乐模式听歌吗？低音和人声可以再微调一点。」",
+    1: "「……影片模式开启了，空间感会变得更开阔。」",
+    2: "「……人声变清晰了，连很轻的台词也能听清。」",
+    3: "「……战略模式中，周围的声场细节都在留意。」",
+    4: "「……RPG 模式，要开启一段安静的冒险了吗？」",
+    5: "「……射击游戏模式，脚步声和方位会更敏锐。」",
+    6: "「……这是你自己调校的专属声音曲线。」",
+    7: "「……DTS 音效已关闭，保持原生直出。」"
+  };
+  const KOMI_POKE_LINES = [
+    "「……！突然点过来会吓一跳的……耳机戴好了吗？」",
+    "「……右上角可以换你喜欢的桌面壁纸，文字深浅会自动配好。」",
+    "「……如果觉得滑块太直白，试着打开十段均衡器微调吧。」",
+    "「……键盘灯和声波很搭，声音不要开得太震耳哦。」"
+  ];
 
-const modesEl = document.getElementById("modes");
-const modeName = id => (MODES.find(m => m.id === id) || { name: "模式 " + id }).name;
-MODES.forEach(m => {
-  const b = document.createElement("button");
-  b.textContent = m.name;
-  b.dataset.mode = m.id;
-  b.onclick = () => setMode(m.id);
-  modesEl.appendChild(b);
-});
+  let state = null;
+  let localUntil = 0;
+  let pokeIndex = 0;
+  let customQuoteUntil = 0;
+  const local = () => Date.now() < localUntil;
 
-const bandsEl = document.getElementById("bands");
-BAND_IDS.forEach((id, i) => {
-  const d = document.createElement("div");
-  d.className = "band";
-  const inp = document.createElement("input");
-  inp.type = "range";
-  inp.dataset.id = id;
-  const span = document.createElement("span");
-  span.textContent = BAND_FREQS[i];
-  d.appendChild(inp); d.appendChild(span);
-  bandsEl.appendChild(d);
-});
+  // When served by the local bridge, use same-origin; otherwise (GitHub Pages)
+  // talk to the bridge on 127.0.0.1.
+  const SAME_ORIGIN = (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+  const API_BASE = SAME_ORIGIN ? "" : "http://127.0.0.1:17890";
 
-document.querySelectorAll("input[data-id]").forEach(inp => {
-  inp.addEventListener("input", () => {
-    localUntil = Date.now() + 600;
-    const id = +inp.dataset.id;
-    const value = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : +inp.value;
-    const out = inp.parentElement.querySelector("output");
-    if (out) out.textContent = value;
-    sendControl(id, value);
+  const modesEl = document.getElementById("modes");
+  const modeName = id => (MODES.find(m => m.id === id) || { name: "模式 " + id }).name;
+  MODES.forEach(m => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = m.name;
+    b.dataset.mode = m.id;
+    b.onclick = () => setMode(m.id);
+    modesEl.appendChild(b);
   });
-});
 
-function applyState(s) {
-  state = s;
-  document.getElementById("status").textContent = "已连接 · 模式 " + modeName(s.mode);
-  document.getElementById("status").className = "ok";
-  document.querySelectorAll("#modes button").forEach(b => {
-    b.classList.toggle("active", +b.dataset.mode === s.mode);
+  const bandsEl = document.getElementById("bands");
+  BAND_IDS.forEach((id, i) => {
+    const d = document.createElement("div");
+    d.className = "band";
+    const out = document.createElement("output");
+    out.textContent = "0";
+    const sliderBox = document.createElement("div");
+    sliderBox.className = "band-slider";
+    const track = document.createElement("div");
+    track.className = "band-track";
+    const zeroLine = document.createElement("div");
+    zeroLine.className = "band-zero";
+    const fill = document.createElement("div");
+    fill.className = "band-fill";
+    const thumb = document.createElement("div");
+    thumb.className = "band-thumb";
+    const inp = document.createElement("input");
+    inp.type = "range";
+    inp.dataset.id = id;
+    inp.setAttribute("aria-label", BAND_FREQS[i] + " Hz");
+    sliderBox.append(track, zeroLine, fill, thumb, inp);
+    const span = document.createElement("span");
+    span.textContent = BAND_FREQS[i];
+    d.append(out, sliderBox, span);
+    bandsEl.appendChild(d);
   });
-  if (local()) return;
+
+  function updateRangeFill(inp) {
+    if (inp.type !== "range") return;
+    const min = inp.min === "" ? 0 : +inp.min;
+    const max = inp.max === "" ? 100 : +inp.max;
+    const val = +inp.value;
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    inp.style.setProperty("--pct", pct.toFixed(1) + "%");
+    const box = inp.closest(".band-slider");
+    if (box) {
+      const fill = box.querySelector(".band-fill");
+      const thumb = box.querySelector(".band-thumb");
+      const zeroLine = box.querySelector(".band-zero");
+      if (thumb) thumb.style.bottom = pct.toFixed(1) + "%";
+      if (min < 0 && max > 0) {
+        const zeroPct = ((0 - min) / (max - min)) * 100;
+        if (zeroLine) zeroLine.style.top = (100 - zeroPct).toFixed(1) + "%";
+        if (fill) {
+          const lo = Math.min(pct, zeroPct);
+          const hi = Math.max(pct, zeroPct);
+          fill.style.bottom = lo.toFixed(1) + "%";
+          fill.style.height = Math.max(0, hi - lo).toFixed(1) + "%";
+        }
+      } else {
+        if (zeroLine) zeroLine.style.display = "none";
+        if (fill) {
+          fill.style.bottom = "0%";
+          fill.style.height = pct.toFixed(1) + "%";
+        }
+      }
+    }
+  }
+
+  function findOutput(inp) {
+    const band = inp.closest(".band");
+    if (band) return band.querySelector("output");
+    return inp.parentElement ? inp.parentElement.querySelector("output") : null;
+  }
+
   document.querySelectorAll("input[data-id]").forEach(inp => {
-    const c = s.controls[inp.dataset.id];
-    if (!c) return;
-    if (inp.type === "checkbox") {
-      inp.checked = c.value !== 0;
+    updateRangeFill(inp);
+    inp.addEventListener("input", () => {
+      localUntil = Date.now() + 600;
+      const id = +inp.dataset.id;
+      const value = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : +inp.value;
+      const out = findOutput(inp);
+      if (out) out.textContent = value;
+      updateRangeFill(inp);
+      sendControl(id, value);
+    });
+  });
+
+  document.getElementById("komiAvatarBtn").addEventListener("click", () => {
+    customQuoteUntil = Date.now() + 5500;
+    document.getElementById("komiSpeech").textContent = KOMI_POKE_LINES[pokeIndex % KOMI_POKE_LINES.length];
+    pokeIndex++;
+  });
+
+  function applyState(s) {
+    state = s;
+    const name = modeName(s.mode);
+    const statusEl = document.getElementById("status");
+    statusEl.className = "status-pill ok";
+    document.getElementById("statusText").textContent = "已连接 · " + name;
+    document.getElementById("modeBadge").textContent = name + "模式";
+    if (Date.now() >= customQuoteUntil) {
+      document.getElementById("komiSpeech").textContent =
+        KOMI_MODE_LINES[s.mode] || ("「……当前已切换到 " + name + " 模式。」");
+    }
+    document.querySelectorAll("#modes button").forEach(b => {
+      b.classList.toggle("active", +b.dataset.mode === s.mode);
+    });
+    if (local()) return;
+    document.querySelectorAll("input[data-id]").forEach(inp => {
+      const c = s.controls[inp.dataset.id];
+      if (!c) return;
+      if (inp.type === "checkbox") {
+        inp.checked = c.value !== 0;
+      } else {
+        inp.min = c.min;
+        inp.max = c.max;
+        inp.value = c.value;
+        updateRangeFill(inp);
+        const out = findOutput(inp);
+        if (out) out.textContent = c.value;
+      }
+    });
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch(API_BASE + "/api/state", { cache: "no-store" });
+      applyState(await r.json());
+    } catch (e) {
+      const statusEl = document.getElementById("status");
+      statusEl.className = "status-pill bad";
+      document.getElementById("statusText").textContent = "桥接进程未连接";
+      document.getElementById("modeBadge").textContent = "离线";
+    }
+  }
+
+  async function sendControl(id, value) {
+    try {
+      await fetch(API_BASE + "/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, value })
+      });
+    } catch (e) {}
+  }
+
+  async function setMode(mode) {
+    localUntil = Date.now() + 800;
+    try {
+      await fetch(API_BASE + "/api/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode })
+      });
+      refresh();
+    } catch (e) {}
+  }
+
+  /* ========== 右上方更换背景 + 壁纸透视 + 智能亮度配色 ========== */
+  const BG_META_KEY = "omen_audio_bg_meta_v1";
+  const DB_NAME = "omen_audio_wallpaper_db";
+  const DB_STORE = "wallpapers";
+  const DEFAULT_BG_URL = "./assets/komi-omen-wide.webp";
+
+  const bgLayer = document.getElementById("bgLayer");
+  const bgPopover = document.getElementById("bgPopover");
+  const btnBgMenu = document.getElementById("btnBgMenu");
+  const btnPeek = document.getElementById("btnPeek");
+  const bgFileInput = document.getElementById("bgFileInput");
+  const bgUrlInput = document.getElementById("bgUrlInput");
+  const scrimSlider = document.getElementById("scrimSlider");
+  const scrimVal = document.getElementById("scrimVal");
+  const bgLumaHint = document.getElementById("bgLumaHint");
+  const bgMsg = document.getElementById("bgMsg");
+
+  let activeObjectUrl = null;
+  let bgMeta = loadMeta();
+
+  function loadMeta() {
+    try {
+      const raw = localStorage.getItem(BG_META_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return { type: "preset", preset: "komi", url: "", scrimManual: null, luma: 38 };
+  }
+
+  function saveMeta() {
+    try { localStorage.setItem(BG_META_KEY, JSON.stringify(bgMeta)); } catch (e) {}
+  }
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error("IndexedDB unavailable"));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(DB_STORE)) {
+          req.result.createObjectStore(DB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveBlobToDb(blob) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      tx.objectStore(DB_STORE).put(blob, "custom");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function loadBlobFromDb() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readonly");
+      const req = tx.objectStore(DB_STORE).get("custom");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function applyContrastForLuma(luma, manualPct) {
+    // luma 0..255：图越亮，遮罩与毛玻璃底色自动加深，确保白色面板文字高对比清晰
+    const autoPct = luma == null
+      ? 78
+      : Math.round(Math.max(54, Math.min(92, 54 + (luma / 255) * 38)));
+    const pct = manualPct != null ? manualPct : autoPct;
+    const ratio = pct / 100;
+
+    const root = document.documentElement.style;
+    const left = Math.min(0.96, ratio + 0.08);
+    const mid = Math.max(0.20, ratio - 0.14);
+    const right = Math.max(0.06, ratio * 0.28);
+    root.setProperty("--scrim-left", left.toFixed(2));
+    root.setProperty("--scrim-mid", mid.toFixed(2));
+    root.setProperty("--scrim-right", right.toFixed(2));
+
+    const panelAlpha = Math.max(0.62, Math.min(0.90, 0.56 + ratio * 0.34));
+    const panel2Alpha = Math.max(0.58, Math.min(0.88, 0.52 + ratio * 0.34));
+    root.setProperty("--panel-alpha", panelAlpha.toFixed(2));
+    root.setProperty("--panel2-alpha", panel2Alpha.toFixed(2));
+
+    scrimSlider.value = pct;
+    scrimVal.textContent = pct + "%";
+    updateRangeFill(scrimSlider);
+
+    if (manualPct != null) {
+      bgLumaHint.textContent = "手动遮罩 " + pct + "%";
+    } else if (luma == null) {
+      bgLumaHint.textContent = "保守高对比 · " + pct + "%";
     } else {
-      inp.min = c.min;
-      inp.max = c.max;
-      inp.value = c.value;
-      const out = inp.parentElement.querySelector("output");
-      if (out) out.textContent = c.value;
+      const tag = luma > 155 ? "偏亮壁纸·自动加深" : luma < 75 ? "暗调壁纸·通透" : "均衡亮暗";
+      bgLumaHint.textContent = tag + " · " + pct + "%";
+    }
+  }
+
+  function measureImageLuma(src, allowCrossOrigin) {
+    return new Promise(resolve => {
+      const img = new Image();
+      if (allowCrossOrigin) img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const cw = 48, ch = 27;
+          const cv = document.createElement("canvas");
+          cv.width = cw; cv.height = ch;
+          const ctx = cv.getContext("2d");
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const data = ctx.getImageData(0, 0, cw, ch).data;
+          // 重点加权左侧 65%（面板区）的感知亮度
+          let sum = 0, weightSum = 0;
+          for (let y = 0; y < ch; y++) {
+            for (let x = 0; x < cw; x++) {
+              const i = (y * cw + x) * 4;
+              const yLum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+              const w = x < cw * 0.65 ? 1.8 : 0.6;
+              sum += yLum * w;
+              weightSum += w;
+            }
+          }
+          resolve(Math.round(sum / weightSum));
+        } catch (e) {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function updatePresetButtons() {
+    document.querySelectorAll("[data-bg-preset]").forEach(btn => {
+      const isCur = bgMeta.type === "preset" && bgMeta.preset === btn.dataset.bgPreset;
+      btn.classList.toggle("cur", isCur);
+    });
+  }
+
+  async function applyWallpaper(meta) {
+    bgMeta = meta;
+    updatePresetButtons();
+
+    if (meta.type === "preset" && meta.preset === "obsidian") {
+      bgLayer.style.backgroundImage = "radial-gradient(1200px 700px at 80% 35%, rgba(115,83,229,0.22), transparent 60%), radial-gradient(900px 600px at 20% 80%, rgba(230,85,136,0.14), transparent 65%), linear-gradient(140deg, #0b0c18, #141428 55%, #0c0d1b)";
+      bgLayer.style.backgroundPosition = "center";
+      meta.luma = 28;
+      applyContrastForLuma(28, meta.scrimManual);
+      saveMeta();
+      return;
+    }
+
+    if (meta.type === "preset") {
+      bgLayer.style.backgroundImage = `url("${DEFAULT_BG_URL}")`;
+      bgLayer.style.backgroundPosition = "right center";
+      const luma = await measureImageLuma(DEFAULT_BG_URL, false);
+      meta.luma = luma != null ? luma : 38;
+      applyContrastForLuma(meta.luma, meta.scrimManual);
+      saveMeta();
+      return;
+    }
+
+    if (meta.type === "url" && meta.url) {
+      const ok = await new Promise(resolve => {
+        const probe = new Image();
+        probe.onload = () => resolve(true);
+        probe.onerror = () => resolve(false);
+        probe.src = meta.url;
+      });
+      if (!ok) {
+        bgMsg.textContent = "图片链接加载失败，请检查地址或跨域访问限制。";
+        return false;
+      }
+      bgLayer.style.backgroundImage = `url("${meta.url.replace(/"/g, '\\"')}")`;
+      bgLayer.style.backgroundPosition = "center center";
+      bgUrlInput.value = meta.url;
+      const luma = await measureImageLuma(meta.url, true);
+      meta.luma = luma;
+      applyContrastForLuma(luma, meta.scrimManual);
+      saveMeta();
+      return true;
+    }
+
+    if (meta.type === "file") {
+      try {
+        const blob = await loadBlobFromDb();
+        if (!blob) {
+          return applyWallpaper({ type: "preset", preset: "komi", url: "", scrimManual: null, luma: 38 });
+        }
+        if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+        activeObjectUrl = URL.createObjectURL(blob);
+        bgLayer.style.backgroundImage = `url("${activeObjectUrl}")`;
+        bgLayer.style.backgroundPosition = "center center";
+        const luma = await measureImageLuma(activeObjectUrl, false);
+        meta.luma = luma;
+        applyContrastForLuma(luma, meta.scrimManual);
+        saveMeta();
+      } catch (e) {
+        bgMsg.textContent = "读取本地缓存壁纸失败，已回退默认古见壁纸。";
+        return applyWallpaper({ type: "preset", preset: "komi", url: "", scrimManual: null, luma: 38 });
+      }
+    }
+  }
+
+  function togglePopover(force) {
+    const open = force !== undefined ? force : !bgPopover.classList.contains("open");
+    bgPopover.classList.toggle("open", open);
+    btnBgMenu.classList.toggle("active", open);
+    btnBgMenu.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  btnBgMenu.addEventListener("click", e => {
+    e.stopPropagation();
+    togglePopover();
+  });
+
+  document.addEventListener("click", e => {
+    if (bgPopover.classList.contains("open") && !bgPopover.contains(e.target) && e.target !== btnBgMenu) {
+      togglePopover(false);
     }
   });
-}
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") togglePopover(false);
+  });
 
-async function refresh() {
-  try {
-    const r = await fetch(API_BASE + "/api/state", { cache: "no-store" });
-    applyState(await r.json());
-  } catch (e) {
-    const el = document.getElementById("status");
-    el.textContent = "桥接进程未连接";
-    el.className = "bad";
-  }
-}
+  btnPeek.addEventListener("click", () => {
+    togglePopover(false);
+    const on = document.body.classList.toggle("peek");
+    btnPeek.classList.toggle("active", on);
+    btnPeek.textContent = on ? "🎛 返回控制台" : "✨ 壁纸透视";
+  });
 
-async function sendControl(id, value) {
-  try {
-    await fetch(API_BASE + "/api/control", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, value })
+  document.querySelectorAll("[data-bg-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const preset = btn.dataset.bgPreset;
+      bgMsg.textContent = preset === "komi" ? "已切回默认古见同学暗影桌面壁纸。" : "已切换为极简暗夜紫雾背景。";
+      applyWallpaper({ type: "preset", preset, url: "", scrimManual: null, luma: null });
     });
-  } catch (e) {}
-}
+  });
 
-async function setMode(mode) {
-  localUntil = Date.now() + 800;
-  try {
-    await fetch(API_BASE + "/api/mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode })
-    });
-    refresh();
-  } catch (e) {}
-}
+  document.getElementById("btnBgUpload").addEventListener("click", () => bgFileInput.click());
+  bgFileInput.addEventListener("change", async () => {
+    const file = bgFileInput.files && bgFileInput.files[0];
+    if (!file) return;
+    try {
+      await saveBlobToDb(file);
+      bgMsg.textContent = "已应用本地图片：" + file.name + "（刷新仍保留）";
+      await applyWallpaper({ type: "file", preset: "", url: "", scrimManual: null, luma: null });
+    } catch (err) {
+      // 如果浏览器禁用了 IndexedDB，退化为当次会话 ObjectURL
+      if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+      activeObjectUrl = URL.createObjectURL(file);
+      bgLayer.style.backgroundImage = `url("${activeObjectUrl}")`;
+      bgLayer.style.backgroundPosition = "center center";
+      const luma = await measureImageLuma(activeObjectUrl, false);
+      applyContrastForLuma(luma, null);
+      bgMsg.textContent = "已临时应用本地图片：" + file.name;
+    }
+    bgFileInput.value = "";
+  });
 
-refresh();
-setInterval(refresh, 1000);
+  document.getElementById("btnBgUrlApply").addEventListener("click", async () => {
+    const url = bgUrlInput.value.trim();
+    if (!url) {
+      bgMsg.textContent = "请先输入有效的图片 URL（http/https）。";
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      bgMsg.textContent = "只支持 http:// 或 https:// 开头的图片链接。";
+      return;
+    }
+    bgMsg.textContent = "正在加载并适配面板对比度…";
+    const ok = await applyWallpaper({ type: "url", preset: "", url, scrimManual: null, luma: null });
+    if (!ok) return;
+    bgMsg.textContent = bgMeta.luma == null
+      ? "已应用外链壁纸（跨域图片已启用高对比护眼遮罩）。"
+      : "已应用外链壁纸并完成亮度自适应。";
+  });
+
+  scrimSlider.addEventListener("input", () => {
+    const val = +scrimSlider.value;
+    bgMeta.scrimManual = val;
+    applyContrastForLuma(bgMeta.luma, val);
+    saveMeta();
+  });
+
+  document.getElementById("btnScrimAuto").addEventListener("click", () => {
+    bgMeta.scrimManual = null;
+    applyContrastForLuma(bgMeta.luma, null);
+    saveMeta();
+    bgMsg.textContent = "已恢复根据壁纸明暗自动调节对比度。";
+  });
+
+  applyWallpaper(bgMeta);
+  refresh();
+  setInterval(refresh, 1000);
+})();
 </script>
 </body>
 </html>

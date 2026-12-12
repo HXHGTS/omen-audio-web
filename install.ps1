@@ -55,6 +55,10 @@ if (Test-Path $prebuilt) {
         $p = Join-Path $src $f
         if (Test-Path $p) { Copy-Item $p $InstallDir -Force }
     }
+    $assetsSrc = Join-Path $src 'assets'
+    if (Test-Path $assetsSrc) {
+        Copy-Item $assetsSrc (Join-Path $InstallDir 'assets') -Recurse -Force
+    }
 } else {
     $proj = Join-Path $src 'dtsbridge.csproj'
     if (-not (Test-Path $proj)) { throw "找不到 dtsbridge.exe 或 dtsbridge.csproj" }

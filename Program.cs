@@ -333,6 +333,8 @@ namespace DtsBridge
             string[] first = lines[0].Split(' ');
             method = first.Length > 0 ? first[0] : "";
             path = first.Length > 1 ? first[1] : "/";
+            int qIdx = path.IndexOf('?');
+            if (qIdx >= 0) path = path.Substring(0, qIdx);
 
             int contentLength = 0;
             foreach (var line in lines)
@@ -362,19 +364,63 @@ namespace DtsBridge
 
         static void Respond(NetworkStream stream, int status, string contentType, string body)
         {
-            byte[] payload = Encoding.UTF8.GetBytes(body);
+            RespondBytes(stream, status, contentType + "; charset=utf-8", Encoding.UTF8.GetBytes(body), "");
+        }
+
+        static void RespondBytes(NetworkStream stream, int status, string contentType, byte[] payload, string extraHeaders)
+        {
             string head =
-                "HTTP/1.1 " + status + " " + (status == 200 ? "OK" : "ERROR") + "\r\n" +
-                "Content-Type: " + contentType + "; charset=utf-8\r\n" +
+                "HTTP/1.1 " + status + " " + (status == 200 ? "OK" : (status == 404 ? "Not Found" : "ERROR")) + "\r\n" +
+                "Content-Type: " + contentType + "\r\n" +
                 "Content-Length: " + payload.Length + "\r\n" +
                 "Access-Control-Allow-Origin: *\r\n" +
                 "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
                 "Access-Control-Allow-Headers: Content-Type\r\n" +
                 "Access-Control-Allow-Private-Network: true\r\n" +
+                extraHeaders +
                 "Connection: close\r\n\r\n";
             byte[] headBytes = Encoding.ASCII.GetBytes(head);
             stream.Write(headBytes, 0, headBytes.Length);
             stream.Write(payload, 0, payload.Length);
+        }
+
+        static string ResolveAsset(string rel)
+        {
+            string baseDir = AppContext.BaseDirectory;
+            string[] roots =
+            {
+                Path.Combine(baseDir, "assets"),
+                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "assets"))
+            };
+            string normRel = rel.Replace('/', Path.DirectorySeparatorChar);
+            foreach (string root in roots)
+            {
+                if (!Directory.Exists(root)) continue;
+                string fullRoot = Path.GetFullPath(root);
+                if (!fullRoot.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+                    fullRoot += Path.DirectorySeparatorChar;
+                string candidate = Path.GetFullPath(Path.Combine(fullRoot, normRel));
+                if (candidate.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
+                    return candidate;
+            }
+            return null;
+        }
+
+        static string GetMimeType(string filePath)
+        {
+            switch (Path.GetExtension(filePath).ToLowerInvariant())
+            {
+                case ".webp": return "image/webp";
+                case ".png": return "image/png";
+                case ".jpg":
+                case ".jpeg": return "image/jpeg";
+                case ".svg": return "image/svg+xml";
+                case ".gif": return "image/gif";
+                case ".ico": return "image/x-icon";
+                case ".css": return "text/css; charset=utf-8";
+                case ".js": return "application/javascript; charset=utf-8";
+                default: return "application/octet-stream";
+            }
         }
 
         static void Handle(TcpClient client, DtsApi api)
@@ -395,7 +441,38 @@ namespace DtsBridge
                     if (method == "GET" && (path == "/" || path == "/index.html"))
                     {
                         string page = Path.Combine(AppContext.BaseDirectory, "page.html");
-                        Respond(stream, 200, "text/html", File.Exists(page) ? File.ReadAllText(page) : "page.html missing");
+                        if (!File.Exists(page))
+                        {
+                            string devPage = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "page.html"));
+                            if (File.Exists(devPage)) page = devPage;
+                        }
+                        Respond(stream, 200, "text/html", File.Exists(page) ? File.ReadAllText(page, Encoding.UTF8) : "page.html missing");
+                        return;
+                    }
+
+                    if (method == "GET" && path == "/favicon.ico")
+                    {
+                        string fav = ResolveAsset("komi-favicon.png");
+                        if (fav != null)
+                        {
+                            RespondBytes(stream, 200, "image/png", File.ReadAllBytes(fav), "Cache-Control: public, max-age=3600\r\n");
+                            return;
+                        }
+                    }
+
+                    if (method == "GET" && path.StartsWith("/assets/", StringComparison.Ordinal))
+                    {
+                        string rel = Uri.UnescapeDataString(path.Substring("/assets/".Length));
+                        if (rel.Length > 0 && !rel.Contains("..") && !rel.Contains("\\") && !rel.Contains("\0"))
+                        {
+                            string filePath = ResolveAsset(rel);
+                            if (filePath != null)
+                            {
+                                RespondBytes(stream, 200, GetMimeType(filePath), File.ReadAllBytes(filePath), "Cache-Control: public, max-age=3600\r\n");
+                                return;
+                            }
+                        }
+                        Respond(stream, 404, "text/plain", "not found");
                         return;
                     }
 

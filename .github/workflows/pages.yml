@@ -27,6 +27,8 @@ jobs:
         run: |
           mkdir -p _site
           cp page.html _site/index.html
+          if [ -d assets ]; then cp -r assets _site/assets; fi
+          touch _site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
         with:
