@@ -27,28 +27,50 @@ DTS APO (audiodg) → 实际音频
 
 不需要管理员权限，也不需要 UWP 包身份。
 
-## 快速开始
+## 下载与安装
+
+### 方式一：发布包（推荐，不需要 .NET SDK）
+
+1. 打开 [Releases](https://github.com/HXHGTS/omen-audio-web/releases/latest)
+2. 下载 **`omen-audio-web-win-x64.zip`** 并解压
+3. 双击 **`install.bat`**
+
+安装脚本会自动：
+
+- 复制程序到 `%LOCALAPPDATA%\DtsBridge`
+- 从本机 OMEN Audio Control 包复制 DTS 运行库到 `lib\`
+- 在启动文件夹创建 `DTS Audio Web Bridge.lnk`（登录自启）
+- 启动桥，并检查接口是否响应
+
+然后浏览器打开 <http://127.0.0.1:17890/>。
+
+卸载：解压目录里双击 **`uninstall.bat`**，会停止进程、删除自启快捷方式和安装目录。
+
+### 方式二：源码 ZIP
+
+下载 <https://github.com/HXHGTS/omen-audio-web/archive/refs/heads/main.zip>，
+解压后运行 `install.bat`。需要本机有 .NET 10 SDK（脚本会自动 `dotnet publish`）。
+
+### 方式三：git clone
 
 ```powershell
 git clone https://github.com/HXHGTS/omen-audio-web.git
 cd omen-audio-web
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
-dotnet publish -c Release -o publish
-powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target .\publish\lib
-.\publish\dtsbridge.exe 17890
+.\install.bat
 ```
 
-浏览器打开 <http://127.0.0.1:17890/>。
+## 命令行安装
 
-开发调试也可以用 `dotnet build`，从 `bin\Release\net10.0\dtsbridge.exe` 启动，
-此时 `setup.ps1` 默认的 `.\lib` 已经够用。
+```powershell
+# 默认安装到 %LOCALAPPDATA%\DtsBridge，端口 17890
+.\install.bat
 
-`setup.ps1` 会从本机复制：
+# 自定义目录和端口；-NoStart 只安装不启动
+.\install.bat -InstallDir "D:\Tools\DtsBridge" -Port 17890 -NoStart
 
-- `DTSApo4xWinRTComponent.dll`（来自 OMEN Audio Control 包）
-- `*_app.dll`（来自 Microsoft.VCLibs.140.00 x64）
-
-这两个组件不在仓库里。
+# 卸载（目录要和安装时一致）
+.\uninstall.bat -InstallDir "D:\Tools\DtsBridge"
+```
 
 ## GitHub Pages
 
@@ -57,7 +79,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target .\publish\lib
 
 Pages 只能托管静态页面，真正的控制仍然由你本机的桥完成：
 
-1. 本机启动 `dtsbridge.exe`
+1. 本机启动 `dtsbridge.exe`（安装后会自动启动）
 2. 打开 Pages 地址
 
 页面检测到自己不在 `127.0.0.1` 时，会自动请求 `http://127.0.0.1:17890`。
@@ -84,34 +106,12 @@ Chrome 可能弹出“访问本地网络”的授权提示，允许即可。
 | 78 | EFX GEQ 启用 |
 | 80–89 | EFX GEQ Band0–9 |
 
-## 开机自启
-
-`dtsbridge.exe` 是 Windows GUI 子系统程序，启动后没有控制台窗口。
-
-在启动文件夹放一个快捷方式即可随登录启动：
-
-```powershell
-$exe = "$PWD\publish\dtsbridge.exe"
-$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'DTS Audio Web Bridge.lnk'
-$ws = New-Object -ComObject WScript.Shell
-$s = $ws.CreateShortcut($lnk)
-$s.TargetPath = $exe
-$s.Arguments = '17890'
-$s.WorkingDirectory = Split-Path $exe
-$s.WindowStyle = 7
-$s.Save()
-```
-
-- 启动时如果音频服务还没就绪，桥会每 2 秒重试，最多 60 秒。
-- 日志写在 exe 同目录的 `bridge.log`。
-- 删除 `DTS Audio Web Bridge.lnk` 即可取消自启。
-
 ## 已知限制
 
 - 控件值最多约 1–2 秒延迟（桥内 250ms 后台刷新 + 网页 1 秒轮询）。
 - 字符串类控件（耳机名称、听力测试）未暴露。
 - 官方 App 在耳机模式下禁用均衡器 UI，本桥不受此限制。
-- 端口固定 17890，只监听 `127.0.0.1`。
+- 端口默认 17890，只监听 `127.0.0.1`。
 
 ## 目录
 
@@ -119,12 +119,15 @@ $s.Save()
 |---|---|
 | `Program.cs` | 桥接主体：WinRT 激活 + RPC + HTTP |
 | `page.html` | 网页 UI |
-| `setup.ps1` | 复制本机原厂组件到 `lib/` |
+| `install.bat` / `install.ps1` | 安装：复制程序、运行库、写入自启、启动 |
+| `uninstall.bat` / `uninstall.ps1` | 卸载：停止进程、删除自启与安装目录 |
+| `setup.ps1` | 从本机 OMEN 包复制原厂组件到 `lib/` |
 | `dtsbridge.csproj` | 项目文件 |
 | `.github/workflows/pages.yml` | GitHub Pages 部署 |
+| `.github/workflows/release.yml` | 打 tag 时生成 win-x64 发布包 |
 
 ## 说明
 
-- `lib/` 不包含在仓库中，由 `setup.ps1` 从本机已安装的 HP 组件复制。
+- `lib/` 不包含在仓库和发布包里，`setup.ps1` 会从本机已安装的 HP 组件复制。
 - 厂商 DLL 版权归 HP / Realtek / DTS 所有，仅限本机运行使用，请勿分发。
 - 本项目只做本机互操作，不修改系统文件。
