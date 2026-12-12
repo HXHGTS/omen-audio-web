@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DTS Audio Control</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b23; --panel2:#1d2430; --line:#2a3342;
+    --text:#e6edf3; --muted:#8b98a9; --accent:#2f9cf4; --accent2:#3ddc97;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:17px;margin:0;font-weight:600;letter-spacing:.3px}
+  #status{margin-left:auto;font-size:12px;color:var(--muted)}
+  #status.ok{color:var(--accent2)}
+  #status.bad{color:#ff6b6b}
+  main{max-width:1180px;margin:0 auto;padding:22px}
+  .modes{display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:8px;margin-bottom:20px}
+  .modes button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
+  .modes button.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card h2{font-size:14px;margin:0 0 14px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .card h2 .hint{font-size:11px;color:var(--muted);font-weight:400}
+  .row{display:flex;align-items:center;gap:12px;margin:10px 0}
+  .row label{flex:0 0 86px;color:var(--muted);font-size:13px}
+  .row input[type=range]{flex:1;accent-color:var(--accent);height:4px}
+  .row output{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+  .row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+  .bands{display:flex;justify-content:space-between;gap:6px;margin-top:6px}
+  .band{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1}
+  .band input[type=range]{writing-mode:vertical-lr;direction:rtl;width:4px;height:120px;accent-color:var(--accent)}
+  .band span{font-size:10px;color:var(--muted)}
+  footer{max-width:1180px;margin:0 auto;padding:0 22px 30px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>DTS Audio Control</h1>
+  <div id="status">连接中…</div>
+</header>
+<main>
+  <div class="modes" id="modes"></div>
+  <div class="grid">
+    <section class="card">
+      <h2>低音 <span class="hint">TBHDX</span></h2>
+      <div class="row"><label>启用</label><input type="checkbox" data-id="12"></div>
+      <div class="row"><label>强度</label><input type="range" data-id="13"><output></output></div>
+    </section>
+    <section class="card">
+      <h2>对白增强 <span class="hint">DE</span></h2>
+      <div class="row"><label>启用</label><input type="checkbox" data-id="4"></div>
+      <div class="row"><label>强度</label><input type="range" data-id="5"><output></output></div>
+    </section>
+    <section class="card">
+      <h2>响度 <span class="hint">LC</span></h2>
+      <div class="row"><label>启用</label><input type="checkbox" data-id="8"></div>
+      <div class="row"><label>响度</label><input type="range" data-id="9"><output></output></div>
+    </section>
+    <section class="card">
+      <h2>空间音频 <span class="hint">I3DA</span></h2>
+      <div class="row"><label>启用</label><input type="checkbox" data-id="2"></div>
+      <div class="row"><label>场景</label><input type="range" data-id="3"><output></output></div>
+    </section>
+    <section class="card">
+      <h2>均衡器 <span class="hint">EFX GEQ</span></h2>
+      <div class="row"><label>启用</label><input type="checkbox" data-id="78"></div>
+      <div class="bands" id="bands"></div>
+    </section>
+  </div>
+</main>
+<footer>桥接进程只监听 127.0.0.1。关闭窗口不会停止音频服务。</footer>
+
+<script>
+const MODES = [
+  { id: 0, name: "音乐" },
+  { id: 2, name: "声音" },
+  { id: 1, name: "影片" },
+  { id: 3, name: "战略" },
+  { id: 4, name: "RPG" },
+  { id: 5, name: "射击游戏" },
+  { id: 6, name: "自定义" },
+  { id: 7, name: "关闭" }
+];
+const BAND_FREQS = ["32","64","125","250","500","1K","2K","4K","8K","16K"];
+const BAND_IDS = [80,81,82,83,84,85,86,87,88,89];
+
+let state = null;
+let localUntil = 0;
+const local = () => Date.now() < localUntil;
+
+// When served by the local bridge, use same-origin; otherwise (GitHub Pages)
+// talk to the bridge on 127.0.0.1.
+const SAME_ORIGIN = (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+const API_BASE = SAME_ORIGIN ? "" : "http://127.0.0.1:17890";
+
+const modesEl = document.getElementById("modes");
+const modeName = id => (MODES.find(m => m.id === id) || { name: "模式 " + id }).name;
+MODES.forEach(m => {
+  const b = document.createElement("button");
+  b.textContent = m.name;
+  b.dataset.mode = m.id;
+  b.onclick = () => setMode(m.id);
+  modesEl.appendChild(b);
+});
+
+const bandsEl = document.getElementById("bands");
+BAND_IDS.forEach((id, i) => {
+  const d = document.createElement("div");
+  d.className = "band";
+  const inp = document.createElement("input");
+  inp.type = "range";
+  inp.dataset.id = id;
+  const span = document.createElement("span");
+  span.textContent = BAND_FREQS[i];
+  d.appendChild(inp); d.appendChild(span);
+  bandsEl.appendChild(d);
+});
+
+document.querySelectorAll("input[data-id]").forEach(inp => {
+  inp.addEventListener("input", () => {
+    localUntil = Date.now() + 600;
+    const id = +inp.dataset.id;
+    const value = inp.type === "checkbox" ? (inp.checked ? 1 : 0) : +inp.value;
+    const out = inp.parentElement.querySelector("output");
+    if (out) out.textContent = value;
+    sendControl(id, value);
+  });
+});
+
+function applyState(s) {
+  state = s;
+  document.getElementById("status").textContent = "已连接 · 模式 " + modeName(s.mode);
+  document.getElementById("status").className = "ok";
+  document.querySelectorAll("#modes button").forEach(b => {
+    b.classList.toggle("active", +b.dataset.mode === s.mode);
+  });
+  if (local()) return;
+  document.querySelectorAll("input[data-id]").forEach(inp => {
+    const c = s.controls[inp.dataset.id];
+    if (!c) return;
+    if (inp.type === "checkbox") {
+      inp.checked = c.value !== 0;
+    } else {
+      inp.min = c.min;
+      inp.max = c.max;
+      inp.value = c.value;
+      const out = inp.parentElement.querySelector("output");
+      if (out) out.textContent = c.value;
+    }
+  });
+}
+
+async function refresh() {
+  try {
+    const r = await fetch(API_BASE + "/api/state", { cache: "no-store" });
+    applyState(await r.json());
+  } catch (e) {
+    const el = document.getElementById("status");
+    el.textContent = "桥接进程未连接";
+    el.className = "bad";
+  }
+}
+
+async function sendControl(id, value) {
+  try {
+    await fetch(API_BASE + "/api/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, value })
+    });
+  } catch (e) {}
+}
+
+async function setMode(mode) {
+  localUntil = Date.now() + 800;
+  try {
+    await fetch(API_BASE + "/api/mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode })
+    });
+    refresh();
+  } catch (e) {}
+}
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
