@@ -14,6 +14,7 @@ Get-Process dtsbridge -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 
 Step "preparing $InstallDir"
+if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
 $prebuilt = Join-Path $src 'dtsbridge.exe'
