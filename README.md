@@ -31,6 +31,8 @@ DTS APO (audiodg) → 实际音频
 
 ### 方式一：发布包（推荐，不需要 .NET SDK）
 
+直接下载：<https://github.com/HXHGTS/omen-audio-web/releases/latest/download/omen-audio-web-win-x64.zip>
+
 1. 打开 [Releases](https://github.com/HXHGTS/omen-audio-web/releases/latest)
 2. 下载 **`omen-audio-web-win-x64.zip`** 并解压
 3. 双击 **`install.bat`**
