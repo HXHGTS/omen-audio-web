@@ -80,6 +80,28 @@ Chrome 可能弹出“访问本地网络”的授权提示，允许即可。
 | 78 | EFX GEQ 启用 |
 | 80–89 | EFX GEQ Band0–9 |
 
+## 开机自启
+
+`dtsbridge.exe` 是 Windows GUI 子系统程序，启动后没有控制台窗口。
+
+在启动文件夹放一个快捷方式即可随登录启动：
+
+```powershell
+$exe = "$PWD\bin\Release\net10.0\dtsbridge.exe"
+$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'DTS Audio Web Bridge.lnk'
+$ws = New-Object -ComObject WScript.Shell
+$s = $ws.CreateShortcut($lnk)
+$s.TargetPath = $exe
+$s.Arguments = '17890'
+$s.WorkingDirectory = Split-Path $exe
+$s.WindowStyle = 7
+$s.Save()
+```
+
+- 启动时如果音频服务还没就绪，桥会每 2 秒重试，最多 60 秒。
+- 日志写在 exe 同目录的 `bridge.log`。
+- 删除 `DTS Audio Web Bridge.lnk` 即可取消自启。
+
 ## 已知限制
 
 - 控件值最多约 1–2 秒延迟（桥内 250ms 后台刷新 + 网页 1 秒轮询）。

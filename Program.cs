@@ -193,15 +193,39 @@ namespace DtsBridge
         static int _mode = -1;
         static int _form = -1;
 
+        static void Log(string message)
+        {
+            Console.WriteLine(message);
+            try
+            {
+                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + message + Environment.NewLine;
+                File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "bridge.log"), line);
+            }
+            catch { }
+        }
+
+        static DtsApi ConnectWithRetry(string lib, int attempts, int delayMs)
+        {
+            DtsApi api = null;
+            for (int i = 1; i <= attempts; i++)
+            {
+                api = new DtsApi(lib);
+                if (api.Connected) return api;
+                Log("connect attempt " + i + "/" + attempts + " failed: " + api.LastError);
+                if (i < attempts) Thread.Sleep(delayMs);
+            }
+            return api;
+        }
+
         static void Main(string[] args)
         {
             int port = args.Length > 0 ? int.Parse(args[0]) : 17890;
             string lib = args.Length > 1 ? args[1] : FindDefaultLib();
 
-            var api = new DtsApi(lib);
-            if (!api.Connected)
+            DtsApi api = ConnectWithRetry(lib, 30, 2000);
+            if (api == null || !api.Connected)
             {
-                Console.WriteLine("connect failed: " + api.LastError);
+                Log("giving up: " + (api == null ? "unknown" : api.LastError));
                 return;
             }
 
@@ -278,7 +302,7 @@ namespace DtsBridge
         {
             var listener = new TcpListener(IPAddress.Loopback, port);
             listener.Start();
-            Console.WriteLine("listening http://127.0.0.1:" + port + "/");
+            Log("listening http://127.0.0.1:" + port + "/");
             while (true)
             {
                 TcpClient client = listener.AcceptTcpClient();
@@ -416,7 +440,7 @@ namespace DtsBridge
             }
             catch (Exception ex)
             {
-                Console.WriteLine("request error: " + ex.Message);
+                Log("request error: " + ex.Message);
             }
         }
 
