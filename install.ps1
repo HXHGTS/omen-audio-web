@@ -1,16 +1,46 @@
 ﻿param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'DtsBridge'),
+    [string]$InstallDir = '',
     [int]$Port = 17890,
+    [string]$User = '',
     [switch]$NoStart
 )
 
 $ErrorActionPreference = 'Stop'
-$src = $PSScriptRoot
+
+if (-not $InstallDir) {
+    $InstallDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DtsBridge'
+}
+if (-not $User) {
+    $User = "$env:USERDOMAIN\$env:USERNAME"
+}
+
+function Test-Admin {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+if (-not (Test-Admin)) {
+    Write-Host "[install] requesting administrator privileges..."
+    $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallDir `"$InstallDir`" -Port $Port -User `"$User`""
+    if ($NoStart) { $argLine += " -NoStart" }
+    try {
+        $p = Start-Process -FilePath powershell.exe -Verb RunAs -PassThru -ArgumentList $argLine
+    } catch {
+        Write-Host "[install] elevation cancelled"
+        exit 1
+    }
+    if ($p) { $p.WaitForExit(); exit $p.ExitCode }
+    exit 1
+}
 
 function Step([string]$m) { Write-Host "[install] $m" }
 
+$TaskName = 'DTS Audio Web Bridge'
+$src = $PSScriptRoot
+
 Step "stopping existing bridge"
 Get-Process dtsbridge -ErrorAction SilentlyContinue | Stop-Process -Force
+try { Stop-ScheduledTask -TaskName $TaskName -ErrorAction Stop } catch { }
 Start-Sleep -Milliseconds 500
 
 Step "preparing $InstallDir"
@@ -39,31 +69,41 @@ if (-not (Test-Path $setup)) { throw "缺少 setup.ps1" }
 Step "copying vendor components"
 & $setup -Target (Join-Path $InstallDir 'lib')
 
-Step "configuring autostart"
-$startup = [Environment]::GetFolderPath('Startup')
-$lnk = Join-Path $startup 'DTS Audio Web Bridge.lnk'
-$ws = New-Object -ComObject WScript.Shell
-$s = $ws.CreateShortcut($lnk)
-$s.TargetPath = Join-Path $InstallDir 'dtsbridge.exe'
-$s.Arguments = "$Port"
-$s.WorkingDirectory = $InstallDir
-$s.WindowStyle = 7
-$s.Description = 'Local web bridge for DTS/OMEN audio settings'
-$s.Save()
+Step "removing legacy startup shortcut"
+$legacy = Join-Path ([Environment]::GetFolderPath('Startup')) 'DTS Audio Web Bridge.lnk'
+if (Test-Path $legacy) { Remove-Item $legacy -Force }
+
+Step "registering scheduled task"
+$action = New-ScheduledTaskAction -Execute (Join-Path $InstallDir 'dtsbridge.exe') -Argument "$Port" -WorkingDirectory $InstallDir
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
+$trigger.Delay = 'PT15S'
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)
+$principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description 'Local web bridge for DTS/OMEN audio settings' -Force | Out-Null
 
 Write-Host ""
 Write-Host "安装完成：$InstallDir"
-Write-Host "开机自启：$lnk"
+Write-Host "计划任务：$TaskName（登录后 15 秒启动）"
 Write-Host "页面地址：http://127.0.0.1:$Port/"
 
-if (-not $NoStart) {
-    Step "starting bridge"
-    Start-Process -FilePath (Join-Path $InstallDir 'dtsbridge.exe') -ArgumentList "$Port" -WorkingDirectory $InstallDir
-    Start-Sleep -Seconds 4
+if ($NoStart) {
+    Write-Host "已跳过立即启动（-NoStart）"
+    exit 0
+}
+
+Step "activating task"
+Start-ScheduledTask -TaskName $TaskName
+
+$ready = $false
+for ($i = 1; $i -le 15; $i++) {
+    Start-Sleep -Seconds 2
     try {
-        $r = Invoke-RestMethod "http://127.0.0.1:$Port/api/state" -TimeoutSec 5
+        $r = Invoke-RestMethod "http://127.0.0.1:$Port/api/state" -TimeoutSec 3
         Write-Host "状态：已连接，当前模式 $($r.mode)"
-    } catch {
-        Write-Host "警告：桥已启动但接口暂未响应，请查看 $InstallDir\bridge.log"
-    }
+        $ready = $true
+        break
+    } catch { }
+}
+if (-not $ready) {
+    Write-Host "警告：任务已启动但接口在 30 秒内未响应，请查看 $InstallDir\bridge.log"
 }
