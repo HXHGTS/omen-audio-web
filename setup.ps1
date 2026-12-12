@@ -1,8 +1,12 @@
 # Copy the DTS WinRT component and its UWP VC runtime dependencies
 # into .\lib so the bridge can load them without package identity.
 
+param(
+    [string]$Target = (Join-Path $PSScriptRoot 'lib')
+)
+
 $ErrorActionPreference = 'Stop'
-$target = Join-Path $PSScriptRoot 'lib'
+$target = $Target
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 
 $pkg = Get-AppxPackage 'AD2F1837.OMENAudioControl' | Select-Object -First 1

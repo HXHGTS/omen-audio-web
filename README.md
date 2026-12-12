@@ -33,11 +33,15 @@ DTS APO (audiodg) → 实际音频
 git clone https://github.com/HXHGTS/omen-audio-web.git
 cd omen-audio-web
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
-dotnet build -c Release
-.\bin\Release\net10.0\dtsbridge.exe 17890
+dotnet publish -c Release -o publish
+powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target .\publish\lib
+.\publish\dtsbridge.exe 17890
 ```
 
 浏览器打开 <http://127.0.0.1:17890/>。
+
+开发调试也可以用 `dotnet build`，从 `bin\Release\net10.0\dtsbridge.exe` 启动，
+此时 `setup.ps1` 默认的 `.\lib` 已经够用。
 
 `setup.ps1` 会从本机复制：
 
@@ -87,7 +91,7 @@ Chrome 可能弹出“访问本地网络”的授权提示，允许即可。
 在启动文件夹放一个快捷方式即可随登录启动：
 
 ```powershell
-$exe = "$PWD\bin\Release\net10.0\dtsbridge.exe"
+$exe = "$PWD\publish\dtsbridge.exe"
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'DTS Audio Web Bridge.lnk'
 $ws = New-Object -ComObject WScript.Shell
 $s = $ws.CreateShortcut($lnk)
