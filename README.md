@@ -48,7 +48,8 @@ dotnet build -c Release
 
 ## GitHub Pages
 
-页面同时发布在 <https://HXHGTS.github.io/omen-audio-web/>。
+页面同时发布在 <https://ikunattackerz.uk/omen-audio-web/>
+（GitHub 默认地址 `HXHGTS.github.io/omen-audio-web` 会跳转到这个自定义域名）。
 
 Pages 只能托管静态页面，真正的控制仍然由你本机的桥完成：
 
